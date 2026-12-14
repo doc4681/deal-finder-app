@@ -1,0 +1,16 @@
+# Render Blueprint: backend FastAPI, piano gratuito, deploy automatico a ogni commit su main.
+services:
+  - type: web
+    name: deal-finder-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SERPAPI_KEY   # senza chiave il backend risponde con dati di prova
+        sync: false
