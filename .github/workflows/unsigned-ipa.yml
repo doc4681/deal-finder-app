@@ -1,0 +1,24 @@
+# Produce un IPA NON firmato, scaricabile da Actions > run > Artifacts.
+# Si installa gratis con AltStore/Sideloadly (firmano con l'Apple ID gratuito di chi installa).
+name: Unsigned IPA
+on:
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: cd ios && xcodegen generate
+      - name: Build per dispositivo senza firma
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/DealFinder.xcodeproj -scheme DealFinder \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -n 40
+      - name: Crea IPA
+        run: |
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/DealFinder.app Payload/
+          zip -qr DealFinder.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: DealFinder-unsigned-ipa, path: DealFinder.ipa }
