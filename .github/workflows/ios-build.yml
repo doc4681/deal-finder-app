@@ -1,0 +1,28 @@
+name: iOS build
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios-build.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios-build.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version && xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: cd ios && xcodegen generate
+      - name: Build (simulator, no signing)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/DealFinder.xcodeproj -scheme DealFinder \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tee build.log | tail -n 80
+      - name: Upload log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: build-log, path: build.log }
