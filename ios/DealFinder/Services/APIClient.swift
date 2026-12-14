@@ -12,7 +12,13 @@ enum APIError: LocalizedError {
 }
 
 struct APIClient {
-    var baseURL: String = UserDefaults.standard.string(forKey: "backendURL") ?? ""
+    /// Indirizzo Render dal blueprint (servizio Render creato dal blueprint). Modificabile in Impostazioni.
+    static let defaultBackend = "https://deal-finder-api-pxun.onrender.com"
+
+    var baseURL: String = {
+        let saved = UserDefaults.standard.string(forKey: "backendURL") ?? ""
+        return saved.trimmingCharacters(in: .whitespaces).isEmpty ? APIClient.defaultBackend : saved
+    }()
     var token: String = UserDefaults.standard.string(forKey: "appToken") ?? ""
     var language: String = UserDefaults.standard.string(forKey: "language") ?? "de"
 

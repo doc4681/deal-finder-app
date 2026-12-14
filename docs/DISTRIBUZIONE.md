@@ -10,3 +10,13 @@ Per installare un'app su iPhone in modo "normale" Apple richiede un account svil
 4. Actions > TestFlight > Run workflow. La build compare in TestFlight; sull'iPhone installi l'app TestFlight e accetti l'invito.
 
 Il workflow `testflight.yml` non è ancora stato provato con un account reale: al primo run potrebbero servire ritocchi.
+
+## Senza pagare: IPA non firmato + AltStore/Sideloadly
+Il workflow `unsigned-ipa.yml` produce `DealFinder.ipa` non firmato (Actions > Unsigned IPA > Run workflow > Artifacts).
+Si installa con un Apple Account gratuito tramite AltStore o Sideloadly, che firmano l'app con quell'account.
+Limiti (fonti: Apple "compare memberships", Sideloadly, AltStore):
+- Con account gratuito i profili scadono dopo 7 giorni: l'app va reinstallata/rinnovata (AltStore/Sideloadly possono rinnovarla in automatico).
+- Massimo 3 app per dispositivo e 10 App ID.
+- Serve un computer (Windows o Mac) per l'installazione iniziale; da iOS 16 va attivata la Modalità sviluppatore sull'iPhone.
+- Nessuna TestFlight, nessuna distribuzione.
+Non ancora provato su un iPhone reale.

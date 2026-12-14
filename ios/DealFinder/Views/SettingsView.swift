@@ -9,7 +9,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Server") {
-                    TextField("https://tuo-server.example", text: $backendURL)
+                    TextField(APIClient.defaultBackend, text: $backendURL)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Token app (opzionale)", text: $appToken)
                 }
