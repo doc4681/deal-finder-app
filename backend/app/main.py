@@ -17,8 +17,9 @@ from datetime import datetime, timezone
 from typing import Callable
 
 import httpx
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 
+from .demo import demo_lens, demo_shopping
 from .history import PriceHistory
 from .landed import landed_price_ch
 from .normalize import lens_matches, shopping_offers, suggest_query
@@ -42,8 +43,8 @@ def check_token(x_app_token: str | None = Header(default=None)) -> None:
 
 def serp_call(params: dict) -> dict:
     key = os.getenv("SERPAPI_KEY")
-    if not key:
-        raise HTTPException(500, "SERPAPI_KEY not configured")
+    if not key:  # demo mode: fictional sample data, flagged in the response
+        return demo_lens() if params.get("engine") == "google_lens" else demo_shopping(params.get("q", ""))
     r = httpx.get(SERPAPI_URL, params={**params, "api_key": key}, timeout=60)
     r.raise_for_status()
     return r.json()
@@ -77,9 +78,13 @@ def product_key(q: str) -> str:
     return "q:" + re.sub(r"\s+", " ", q)
 
 
+def is_demo() -> bool:
+    return not os.getenv("SERPAPI_KEY")
+
+
 @app.get("/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "demo": is_demo()}
 
 
 @app.get("/search", dependencies=[Depends(check_token)])
@@ -119,6 +124,7 @@ def search(q: str, hl: str = "de"):
         deal = app.state.history.verdict(key, best["landed"]["total_chf"])
         app.state.history.record(key, best["landed"]["total_chf"])
     return {
+        "demo": is_demo(),
         "query": q,
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": "Google Shopping via SerpApi (gl=ch)",
@@ -130,10 +136,8 @@ def search(q: str, hl: str = "de"):
 
 
 @app.post("/lens", dependencies=[Depends(check_token)])
-async def lens(image: UploadFile = File(...), hl: str = "de"):
-    base = os.getenv("PUBLIC_BASE_URL")
-    if not base:
-        raise HTTPException(500, "PUBLIC_BASE_URL not configured")
+async def lens(request: Request, image: UploadFile = File(...), hl: str = "de"):
+    base = os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or str(request.base_url)
     data = await image.read()
     if not data or len(data) > MAX_IMG_BYTES:
         raise HTTPException(413, "image empty or larger than 8 MB")
@@ -148,7 +152,7 @@ async def lens(image: UploadFile = File(...), hl: str = "de"):
     finally:
         _images.pop(token, None)  # Lens has fetched it by the time it answers
     matches = lens_matches(raw)
-    return {"suggested_query": suggest_query(matches), "matches": matches[:30],
+    return {"demo": is_demo(), "suggested_query": suggest_query(matches), "matches": matches[:30],
             "source": "Google Lens via SerpApi (country=ch)"}
 
 
@@ -158,3 +162,4 @@ def img(token: str):
     if not v or v[2] < time.time():
         raise HTTPException(404)
     return Response(content=v[0], media_type=v[1])
+
