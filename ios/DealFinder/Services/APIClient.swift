@@ -12,8 +12,8 @@ enum APIError: LocalizedError {
 }
 
 struct APIClient {
-    /// Indirizzo Render dal blueprint (render.yaml, name: deal-finder-api). Modificabile in Impostazioni.
-    static let defaultBackend = "https://deal-finder-api.onrender.com"
+    /// Indirizzo Render dal blueprint (servizio Render creato dal blueprint). Modificabile in Impostazioni.
+    static let defaultBackend = "https://deal-finder-api-pxun.onrender.com"
 
     var baseURL: String = {
         let saved = UserDefaults.standard.string(forKey: "backendURL") ?? ""
