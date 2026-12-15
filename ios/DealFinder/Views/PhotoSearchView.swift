@@ -12,6 +12,7 @@ struct PhotoSearchView: View {
     @State private var lens: LensResponse?
     @State private var query = ""
     @State private var path: [String] = []
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -38,6 +39,13 @@ struct PhotoSearchView: View {
                 }
                 .padding()
             }
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Fine") { nameFocused = false }
+                }
+            }
             .navigationTitle("Cerca con foto")
             .navigationDestination(for: String.self) { ResultsLoaderView(query: $0) }
             .sheet(isPresented: $showCamera) {
@@ -58,12 +66,15 @@ struct PhotoSearchView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Prodotto riconosciuto (puoi correggerlo)").font(.headline)
             TextField("Nome prodotto", text: $query).textFieldStyle(.roundedBorder)
-            Button("Trova il miglior prezzo") { path.append(query) }
+                .focused($nameFocused)
+                .submitLabel(.search)
+                .onSubmit { nameFocused = false; if !query.trimmingCharacters(in: .whitespaces).isEmpty { path.append(query) } }
+            Button("Trova il miglior prezzo") { nameFocused = false; path.append(query) }
                 .buttonStyle(.borderedProminent)
                 .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
             Text("Risultati simili").font(.subheadline.bold()).padding(.top, 8)
             ForEach(lens.matches) { m in
-                Button { query = m.title ?? query } label: {
+                Button { query = m.title ?? query; nameFocused = false } label: {
                     HStack {
                         AsyncImage(url: URL(string: m.thumbnail ?? "")) { $0.resizable().scaledToFit() }
                             placeholder: { Color.gray.opacity(0.1) }
