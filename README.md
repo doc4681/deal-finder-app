@@ -11,7 +11,7 @@ App iPhone che trova il miglior prezzo **finale** (spedizione e costi d'importaz
 5. **Verdetto affare** – lo storico prezzi lo costruisce il backend dalle ricerche fatte (SQLite). Con meno di 7 giorni osservati dice "storico insufficiente": nessun verdetto inventato.
 6. **Osservati** – lista prodotti con prezzo obiettivo; aggiornando, notifica se: obiettivo raggiunto, minimo reale a 90 gg, o calo ≥ 5 %.
 
-Grounding: solo prezzi letti dai risultati, con orario e fonte; spedizione sconosciuta = "non verificata" (offerta in fondo); il "miglior prezzo" è scelto solo tra offerte con totale verificato.
+Grounding: solo prezzi letti dai risultati, con orario e fonte; un solo prezzo per offerta (totale se la spedizione è nota, altrimenti prezzo di listino con "+ spedizione"); il dettaglio con IVA e dogana è nel foglio ⓘ.
 
 ## Struttura
 

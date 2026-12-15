@@ -60,20 +60,20 @@ def landed_price_ch(
         rate = 1.0
     elif fx_to_chf is None:
         return Landed(item_chf=float("nan"), shipping_chf=None,
-                      notes=[f"No exchange rate for {currency}: not computed"])
+                      notes=[f"Cambio {currency}→CHF non disponibile"])
     else:
         rate = fx_to_chf
 
     item = _r(price * rate)
     ship = None if shipping is None else _r(shipping * rate)
     if ship is None:
-        notes.append("Shipping not verified")
+        notes.append("Spedizione non verificata")
 
     domestic = currency == "CHF" and (origin_country in (None, "CH", "LI"))
     if domestic or vat_collected_at_checkout:
         total = None if ship is None else _r(item + ship)
         if vat_collected_at_checkout and not domestic:
-            notes.append("Shop states Swiss VAT is collected at checkout")
+            notes.append("IVA svizzera incassata al checkout")
         return Landed(item, ship, total_chf=total, notes=notes)
 
     # Cross-border without VAT collection: estimate import costs.
@@ -85,9 +85,9 @@ def landed_price_ch(
         from_eu = origin_country in EU_COUNTRIES or origin_country == "EU"
         base = POST_FEE_EU_CHF if from_eu else POST_FEE_OTHER_CHF
         fee = _r(base + POST_FEE_PCT_OF_GOODS * item)
-        notes.append("Clearance fee assumes Swiss Post; other carriers differ")
+        notes.append("Sdoganamento stimato con Posta Svizzera")
     if origin_country is None:
-        notes.append("Shop country unknown: assumed non-EU clearance fee")
-    notes.append("Estimate: verify at checkout whether Swiss VAT is collected")
+        notes.append("Paese del negozio ignoto: tariffa extra-UE")
+    notes.append("Stima: verifica al checkout se l'IVA svizzera è già inclusa")
     total = _r(item + (ship or 0.0) + vat + fee)
     return Landed(item, ship, vat, fee, total, is_estimate=True, notes=notes)

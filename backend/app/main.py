@@ -22,7 +22,8 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Resp
 from .demo import demo_lens, demo_shopping
 from .history import PriceHistory
 from .landed import landed_price_ch
-from .normalize import lens_matches, looks_like_accessory, shopping_offers, suggest_queries, suggest_query
+from .normalize import lens_matches, shopping_offers, suggest_queries
+from .relevance import filter_offers
 
 SERPAPI_URL = "https://serpapi.com/search.json"
 FX_URL = os.getenv("FX_URL", "https://api.frankfurter.dev/v2/rate/{base}/CHF")  # ECB-based reference rates
@@ -107,11 +108,6 @@ def search(q: str, hl: str = "de", accessories: bool = False):
         return hit[1]
     raw = app.state.serp({"engine": "google_shopping", "q": q, "gl": "ch", "hl": hl})
     offers = shopping_offers(raw)
-    hidden = 0
-    if not accessories:
-        kept = [o for o in offers if not looks_like_accessory(o["title"], q)]
-        hidden = len(offers) - len(kept)
-        offers = kept
     fx_used: dict[str, dict] = {}
     for o in offers:
         cur = o["currency"]
@@ -127,39 +123,45 @@ def search(q: str, hl: str = "de", accessories: bool = False):
         if o["landed"]["item_chf"] != o["landed"]["item_chf"]:  # NaN -> null
             o["landed"]["item_chf"] = None
         o["claimed_discount"] = bool(o["old_price"] and o["old_price"] > o["price"])
+        # One price figure per offer: the full total when known, otherwise the
+        # shelf price (the app then adds a small "+ spedizione" marker).
+        total, item = o["landed"]["total_chf"], o["landed"]["item_chf"]
+        o["price_chf"] = total if total is not None else item
+        o["plus_shipping"] = total is None
+        o["foreign"] = cur != "CHF"
+    offers = [o for o in offers if o["price_chf"] is not None]
 
-    def sort_key(o):
-        # Offers whose total is unknown are ranked by item price (lower bound of
-        # the real total) instead of being pushed to the bottom.
-        t = o["landed"]["total_chf"]
-        i = o["landed"]["item_chf"]
-        return t if t is not None else (i if i is not None else 1e12)
-
-    offers.sort(key=sort_key)
-    verified = [o for o in offers if o["landed"]["total_chf"] is not None
-                and not o["landed"]["is_estimate"]]
-    best = verified[0] if verified else None
-    # Cheapest offer that could not be fully verified but whose item price alone
-    # is already below the best verified total: shown with a "verify" label.
-    cheapest_unverified = None
+    hidden = 0
+    if not accessories:
+        offers, hidden = filter_offers(offers, q)
+    # one row per shop: its cheapest listing
+    offers.sort(key=lambda o: o["price_chf"])
+    seen: set[str] = set()
+    unique = []
     for o in offers:
-        if o["landed"]["total_chf"] is None and o["landed"]["item_chf"] is not None:
-            if best is None or o["landed"]["item_chf"] < best["landed"]["total_chf"]:
-                cheapest_unverified = o
-            break
+        k = (o.get("shop") or o.get("url") or "").lower()
+        if k in seen:
+            continue
+        seen.add(k)
+        unique.append(o)
+    offers = unique
+    best = offers[0] if offers else None
+    product = None
+    if best:
+        product = {"title": best.get("title"), "thumbnail": best.get("thumbnail")}
     deal = None
     key = product_key(q)
     if best:
-        deal = app.state.history.verdict(key, best["landed"]["total_chf"])
-        app.state.history.record(key, best["landed"]["total_chf"])
+        deal = app.state.history.verdict(key, best["price_chf"])
+        app.state.history.record(key, best["price_chf"])
     result = {
         "demo": is_demo(),
         "query": q,
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": "Google Shopping via SerpApi (gl=ch)",
         "fx": fx_used,
+        "product": product,
         "best": best,
-        "cheapest_unverified": cheapest_unverified,
         "deal": deal,
         "hidden_accessories": hidden,
         "offers": offers,

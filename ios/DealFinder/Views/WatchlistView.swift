@@ -20,7 +20,7 @@ struct WatchlistView: View {
             .overlay {
                 if items.isEmpty {
                     ContentUnavailableView("Nessun prodotto osservato", systemImage: "bell.slash",
-                        description: Text("Dopo una ricerca tocca \"Osserva il prezzo\"."))
+                        description: Text("Dopo una ricerca tocca la campana in alto a destra."))
                 }
             }
             .keyboardDismissable()
@@ -34,7 +34,7 @@ struct WatchlistView: View {
     private func refreshAll() async {
         let api = APIClient()
         for item in items {
-            guard let r = try? await api.search(item.query), let best = r.best?.landed.totalChf else { continue }
+            guard let r = try? await api.search(item.query), let best = r.best?.priceChf else { continue }
             let previous = item.lastBest
             item.lastBest = best
             item.lastShop = r.best?.shop
@@ -60,21 +60,31 @@ struct WatchRow: View {
     @State private var target = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(item.query).font(.headline)
-            Text("Ultimo: \(Fmt.chf(item.lastBest)) \(item.lastShop.map { "da \($0)" } ?? "")")
-                .font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(item.query).font(.headline).lineLimit(1)
+                Spacer()
+                if let p = item.lastBest { Text(Fmt.chf(p)).font(.headline) }
+            }
             HStack {
-                Text("Avvisami sotto CHF").font(.caption)
-                TextField("—", text: $target)
-                    .keyboardType(.decimalPad).font(.caption).frame(width: 80)
-                    .onSubmit { item.targetPrice = Double(target.replacingOccurrences(of: ",", with: ".")) }
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text("Avvisami sotto").font(.caption).foregroundStyle(.secondary)
+                TextField("CHF", text: $target)
+                    .keyboardType(.decimalPad).font(.caption).multilineTextAlignment(.trailing)
+                    .frame(width: 56)
                     .onChange(of: target) { _, v in item.targetPrice = Double(v.replacingOccurrences(of: ",", with: ".")) }
             }
-            if let d = item.lastChecked {
-                Text("Controllato \(d.formatted(.relative(presentation: .named)))").font(.caption2).foregroundStyle(.tertiary)
-            }
         }
-        .onAppear { target = item.targetPrice.map { String($0) } ?? "" }
+        .padding(.vertical, 2)
+        .onAppear { target = item.targetPrice.map { String(format: "%g", $0) } ?? "" }
+    }
+
+    private var subtitle: String {
+        guard let shop = item.lastShop else { return "Trascina verso il basso per controllare" }
+        if let d = item.lastChecked {
+            return "\(shop) · \(d.formatted(.relative(presentation: .named)))"
+        }
+        return shop
     }
 }
