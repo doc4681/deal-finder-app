@@ -150,3 +150,21 @@ def suggest_queries(matches: list[dict], max_words: int = 6, limit: int = 3) -> 
         if len(out) >= limit:
             break
     return out
+
+
+_ACCESSORY = re.compile(
+    r"\b(cover|custodia|custodie|case|h[üu]lle|etui|schutzh[üu]lle|schutzfolie|displayschutz|"
+    r"pellicola|screen protector|panzerglas|tempered glass|vetro temperato|ladekabel|"
+    r"cavo|cable|kabel|caricabatterie|ladeger[äa]t|charger|adapter|adattatore|"
+    r"tasche|borsa|sleeve|strap|cinturino|armband|halter|supporto|stand|"
+    r"ersatzteil|spare part|ricambio|display ersatz)\b", re.I)
+
+
+def looks_like_accessory(title: str | None, query: str) -> bool:
+    """True if the listing title looks like an accessory (cover, cable, ...) and
+    the user's own query does not ask for one. Words are matched whole."""
+    if not title:
+        return False
+    hits = {m.group(0).lower() for m in _ACCESSORY.finditer(title)}
+    wanted = {m.group(0).lower() for m in _ACCESSORY.finditer(query)}
+    return bool(hits - wanted)

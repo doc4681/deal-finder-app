@@ -80,7 +80,8 @@ def test_search_endpoint():
     r = TestClient(main.app).get("/search", params={"q": "X"}).json()
     assert r["best"]["shop"] == "Digitec"          # verified, not an estimate
     shops = [o["shop"] for o in r["offers"]]
-    assert shops[-1] == "Brack"                     # shipping unknown -> last
+    assert shops[0] == "DE shop" or shops[0] == "Brack"   # unknown totals ranked by item price
+    assert r["cheapest_unverified"]["shop"] == "Brack"    # 739 < verified best 749
     de = r["offers"][0] if r["offers"][0]["shop"] == "DE shop" else r["offers"][1]
     assert de["landed"]["is_estimate"] and de["landed"]["import_vat_chf"] > 0
     assert r["deal"]["verdict"] == "no_history"
@@ -110,3 +111,37 @@ def test_suggest_queries_ignores_shops_and_listicles():
           {"title": "Sony WH-1000XM5 bei Amazon.de", "source": "Amazon.de"}]
     s = suggest_queries(ms)
     assert s[0] == "Sony WH-1000XM5" and "Galaxus" not in " ".join(s)
+
+
+def test_accessory_filter_and_cache_and_limit(monkeypatch):
+    from app.normalize import looks_like_accessory
+    assert looks_like_accessory("Hülle für iPhone 16", "iPhone 16")
+    assert not looks_like_accessory("Hülle für iPhone 16", "iphone 16 hülle")
+    assert not looks_like_accessory("Apple iPhone 16 128GB", "iPhone 16")
+    calls = []
+    raw = {"shopping_results": [
+        {"title": "iPhone 16 Case", "source": "A", "price": "CHF 9", "extracted_price": 9, "delivery": "free"},
+        {"title": "iPhone 16 128GB", "source": "B", "price": "CHF 700", "extracted_price": 700, "delivery": "free"}]}
+    main.app.state.serp = lambda p: (calls.append(p), raw)[1]
+    main._search_cache.clear()
+    c = TestClient(main.app)
+    r = c.get("/search", params={"q": "iPhone 16"}).json()
+    assert [o["shop"] for o in r["offers"]] == ["B"] and r["hidden_accessories"] == 1
+    c.get("/search", params={"q": "iphone 16"})
+    assert len(calls) == 1                          # second call served from cache
+    r2 = c.get("/search", params={"q": "iPhone 16", "accessories": "true"}).json()
+    assert len(r2["offers"]) == 2
+
+
+def test_daily_limit(monkeypatch):
+    monkeypatch.setenv("SERPAPI_KEY", "k")
+    monkeypatch.setattr(main, "SERP_DAILY_LIMIT", 1)
+    main._serp_usage.clear()
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {}
+    monkeypatch.setattr(main.httpx, "get", lambda *a, **k: R())
+    assert main.serp_call({"engine": "google_shopping", "q": "x"}) == {}
+    with pytest.raises(main.HTTPException) as e:
+        main.serp_call({"engine": "google_shopping", "q": "y"})
+    assert e.value.status_code == 429
