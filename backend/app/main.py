@@ -22,7 +22,7 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Resp
 from .demo import demo_lens, demo_shopping
 from .history import PriceHistory
 from .landed import landed_price_ch
-from .normalize import lens_matches, shopping_offers, suggest_query
+from .normalize import lens_matches, shopping_offers, suggest_queries, suggest_query
 
 SERPAPI_URL = "https://serpapi.com/search.json"
 FX_URL = os.getenv("FX_URL", "https://api.frankfurter.dev/v2/rate/{base}/CHF")  # ECB-based reference rates
@@ -152,7 +152,9 @@ async def lens(request: Request, image: UploadFile = File(...), hl: str = "de"):
     finally:
         _images.pop(token, None)  # Lens has fetched it by the time it answers
     matches = lens_matches(raw)
-    return {"demo": is_demo(), "suggested_query": suggest_query(matches), "matches": matches[:30],
+    suggestions = suggest_queries(matches)
+    return {"demo": is_demo(), "suggested_query": suggestions[0] if suggestions else None,
+            "suggestions": suggestions, "matches": matches[:30],
             "source": "Google Lens via SerpApi (country=ch)"}
 
 

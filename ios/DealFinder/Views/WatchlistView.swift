@@ -23,6 +23,7 @@ struct WatchlistView: View {
                         description: Text("Dopo una ricerca tocca \"Osserva il prezzo\"."))
                 }
             }
+            .keyboardDismissable()
             .navigationTitle("Osservati")
             .navigationDestination(for: String.self) { ResultsLoaderView(query: $0) }
             .refreshable { await refreshAll() }

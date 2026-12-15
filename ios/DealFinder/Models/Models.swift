@@ -79,6 +79,7 @@ struct LensMatch: Codable, Identifiable, Hashable {
 
 struct LensResponse: Codable {
     let suggestedQuery: String?
+    let suggestions: [String]?
     let matches: [LensMatch]
     let source: String
 }

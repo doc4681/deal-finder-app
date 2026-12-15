@@ -25,6 +25,7 @@ struct SettingsView: View {
                         .font(.footnote)
                 }
             }
+            .keyboardDismissable()
             .navigationTitle("Impostazioni")
         }
     }

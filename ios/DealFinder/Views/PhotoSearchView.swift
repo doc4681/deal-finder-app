@@ -38,6 +38,8 @@ struct PhotoSearchView: View {
                 }
                 .padding()
             }
+            .keyboardDismissable()
+            .onTapGesture { UIApplication.hideKeyboard() }
             .navigationTitle("Cerca con foto")
             .navigationDestination(for: String.self) { ResultsLoaderView(query: $0) }
             .sheet(isPresented: $showCamera) {
@@ -58,6 +60,17 @@ struct PhotoSearchView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Prodotto riconosciuto (puoi correggerlo)").font(.headline)
             TextField("Nome prodotto", text: $query).textFieldStyle(.roundedBorder)
+                .submitLabel(.search)
+                .onSubmit { if !query.trimmingCharacters(in: .whitespaces).isEmpty { path.append(query) } }
+            if let s = lens.suggestions, s.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(s, id: \.self) { sug in
+                            Button(sug) { query = sug }.buttonStyle(.bordered).font(.footnote)
+                        }
+                    }
+                }
+            }
             Button("Trova il miglior prezzo") { path.append(query) }
                 .buttonStyle(.borderedProminent)
                 .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -87,6 +100,7 @@ struct PhotoSearchView: View {
     }
 
     private func handle(_ img: UIImage) async {
+        UIApplication.hideKeyboard()
         image = img; error = nil; lens = nil; working = true
         defer { working = false }
         if let ean = await BarcodeDetector.detect(in: img) {

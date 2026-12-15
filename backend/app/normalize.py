@@ -89,18 +89,64 @@ def lens_matches(raw: dict) -> list[dict]:
 
 
 _STOP = {"the", "and", "with", "für", "mit", "und", "de", "di", "la", "le",
-         "new", "neu", "-", "|", "/"}
+         "new", "neu", "-", "|", "/", "–", "buy", "kaufen", "acheter", "comprare",
+         "bei", "at", "chez", "da", "on", "auf", "jetzt", "online"}
+# titles that describe an article/list/deal rather than one product
+_NOISE = {"best", "top", "review", "reviews", "test", "vs", "deals", "deal",
+          "guide", "angebote", "vergleich", "comparison", "beste", "migliori"}
+_DOMAIN = re.compile(r"\b[\w-]+\.(?:com|ch|de|fr|it|at|net|org|shop|co\.uk)\b", re.I)
+_SEP = re.compile(r"\s+[|\-–—•·]\s+")
+
+
+def _is_model_token(w: str) -> bool:
+    """Model codes like XM5, A2894, 16GB: letters+digits (or a long number)."""
+    return (any(c.isdigit() for c in w) and any(c.isalpha() for c in w)) or \
+        (w.isdigit() and len(w) >= 3)
+
+
+def clean_title(title: str, sources: set[str] | None = None) -> str:
+    """Drop shop names / domains that Lens appends to product titles."""
+    sources = {s.lower() for s in (sources or set()) if s}
+    parts = _SEP.split(_DOMAIN.sub("", title))
+    kept = [p for p in parts
+            if not any(src and (src in p.lower() or p.lower() in src) for src in sources)]
+    return re.sub(r"\s+", " ", " ".join(kept[:1] + [p for p in kept[1:2] if len(p.split()) > 2]
+                                         if kept else parts[:1])).strip()
 
 
 def suggest_query(matches: list[dict], max_words: int = 6) -> str | None:
-    """Best guess at the product name: words of the top (exact) match title
-    that recur in other matches' titles. The user can always edit it."""
-    titles = [m["title"] for m in matches if m.get("title")]
-    if not titles:
-        return None
-    exact = [m["title"] for m in matches if m.get("exact_match") and m.get("title")]
-    top = (exact or titles)[0]
-    counts = Counter(w.lower() for t in titles[:10] for w in set(t.split()))
-    words = [w for w in top.split()
-             if w.lower() not in _STOP and counts[w.lower()] >= 2]
-    return " ".join(words[:max_words]) or top
+    """Best guess at the product name. Cleans shop names, then picks the title
+    whose words agree most with the other matches (exact matches and model
+    codes weigh more, listicles weigh less) and keeps the words that recur.
+    The user can always edit it."""
+    return (suggest_queries(matches, max_words) or [None])[0]
+
+
+def suggest_queries(matches: list[dict], max_words: int = 6, limit: int = 3) -> list[str]:
+    sources = {m.get("source") or "" for m in matches}
+    items = [(clean_title(m["title"], sources), bool(m.get("exact_match")))
+             for m in matches[:15] if m.get("title")]
+    items = [(t, e) for t, e in items if t]
+    if not items:
+        return []
+    toks = [[w for w in t.split() if w.lower() not in _STOP] for t, _ in items]
+    df = Counter(w.lower() for ws in toks for w in set(ws))
+
+    def score(i: int) -> float:
+        ws = toks[i]
+        sc = sum(df[w.lower()] - 1 for w in set(ws))
+        sc += 5 * sum(_is_model_token(w) and df[w.lower()] >= 2 for w in set(ws))
+        sc += 4 if items[i][1] else 0
+        sc -= 6 * sum(w.lower() in _NOISE for w in ws)
+        return sc
+
+    out: list[str] = []
+    for i in sorted(range(len(items)), key=score, reverse=True):
+        ws = toks[i]
+        keep = [w for w in ws if df[w.lower()] >= 2 or _is_model_token(w)]
+        q = " ".join((keep or ws)[:max_words])
+        if q and q.lower() not in {o.lower() for o in out}:
+            out.append(q)
+        if len(out) >= limit:
+            break
+    return out
