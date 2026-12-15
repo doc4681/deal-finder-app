@@ -28,10 +28,16 @@ struct Offer: Codable, Identifiable, Hashable {
     let reviews: Int?
     let landed: Landed
     let claimedDiscount: Bool
+    /// The single price shown in the list: full total if known, else shelf price.
+    let priceChf: Double
+    /// True when shipping is unknown: the app shows a subtle "+ spedizione".
+    let plusShipping: Bool
+    let foreign: Bool
 
     enum CodingKeys: String, CodingKey {
         case title, shop, price, currency, oldPrice, shipping, deliveryText,
-             url, thumbnail, rating, reviews, landed, claimedDiscount
+             url, thumbnail, rating, reviews, landed, claimedDiscount,
+             priceChf, plusShipping, foreign
     }
 }
 
@@ -42,23 +48,28 @@ struct Deal: Codable, Hashable {
     let low90: Double?
     let typical90: Double?
 
-    /// Labels from the deal-finder plugin's deal-verification rules.
-    var label: String {
+    /// Shown only for good news; "normal" or "no history" are not worth a badge.
+    var badge: String? {
         switch verdict {
-        case "genuine_low": return "Minimo reale (≤ minimo 90 giorni)"
-        case "good": return "Buon prezzo (entro 5% dal minimo 90 gg)"
-        case "normal": return "Prezzo normale"
-        default: return "Storico insufficiente (\(daysObserved) giorni osservati)"
+        case "genuine_low": return "Minimo storico"
+        case "good": return "Buon prezzo"
+        default: return nil
         }
     }
 }
 
+struct ProductInfo: Codable, Hashable {
+    let title: String?
+    let thumbnail: String?
+}
+
 struct SearchResponse: Codable {
+    let demo: Bool?
+    let product: ProductInfo?
     let query: String
     let checkedAt: String
     let source: String
     let best: Offer?
-    let cheapestUnverified: Offer?
     let deal: Deal?
     let hiddenAccessories: Int?
     let offers: [Offer]
@@ -107,7 +118,7 @@ final class WatchItem {
 
 enum Fmt {
     static func chf(_ v: Double?) -> String {
-        guard let v else { return "n/d" }
+        guard let v else { return "–" }
         return v.formatted(.currency(code: "CHF").locale(Locale(identifier: "de_CH")))
     }
 }

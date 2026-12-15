@@ -13,18 +13,24 @@ struct SearchView: View {
                 if loading {
                     ProgressView("Confronto i prezzi…")
                 } else if let error {
-                    ContentUnavailableView("Ricerca non riuscita", systemImage: "exclamationmark.triangle", description: Text(error))
+                    ContentUnavailableView {
+                        Label("Ricerca non riuscita", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Riprova") { Task { await run(query) } }.buttonStyle(.bordered)
+                    }
                 } else if let result {
                     ResultsView(response: result)
                 } else {
                     ContentUnavailableView("Cerca un prodotto",
                         systemImage: "tag",
-                        description: Text("Scrivi modello esatto o EAN, scansiona il codice a barre, oppure usa la scheda Foto."))
+                        description: Text("Scrivi il modello o scansiona il codice a barre."))
                 }
             }
-            .navigationTitle("Deal Finder")
+            .navigationTitle("Cerca")
             .keyboardDismissable()
-            .searchable(text: $query, prompt: "es. iPhone 16 128GB nero")
+            .searchable(text: $query, prompt: "es. AirPods Pro 3")
             .onSubmit(of: .search) { Task { await run(query) } }
             .toolbar {
                 Button { showScanner = true } label: { Image(systemName: "barcode.viewfinder") }
@@ -60,7 +66,7 @@ struct ResultsLoaderView: View {
     var body: some View {
         Group {
             if let result { ResultsView(response: result) }
-            else if let error { ContentUnavailableView("Ricerca non riuscita", systemImage: "exclamationmark.triangle", description: Text(error)) }
+            else if let error { ContentUnavailableView("Ricerca non riuscita", systemImage: "wifi.exclamationmark", description: Text(error)) }
             else { ProgressView("Confronto i prezzi…") }
         }
         .navigationTitle(query)

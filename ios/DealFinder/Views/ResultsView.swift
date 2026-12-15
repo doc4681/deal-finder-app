@@ -1,136 +1,233 @@
 import SwiftUI
 import SwiftData
 
+/// Results: one clear answer on top (best price + shop), then a plain list of
+/// shops sorted by price. The price breakdown is one tap away (ⓘ).
 struct ResultsView: View {
     let response: SearchResponse
     @Environment(\.modelContext) private var context
     @State private var watched = false
-    @State private var chfOnly = false
-
-    private var shownOffers: [Offer] {
-        chfOnly ? response.offers.filter { $0.currency == "CHF" } : response.offers
-    }
+    @State private var detail: Offer?
 
     var body: some View {
-        List {
+        ScrollView {
             if let best = response.best {
-                Section("Miglior prezzo verificato") {
-                    OfferRow(offer: best, highlight: true)
-                    if let deal = response.deal {
-                        VerdictView(deal: deal)
-                    }
+                LazyVStack(spacing: 20) {
+                    BestPriceCard(product: response.product, offer: best, deal: response.deal,
+                                  onInfo: { detail = best })
+                    shopList
+                    footer
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
             } else {
-                Section {
-                    Text("Nessuna offerta con prezzo finale verificato (spedizione o tasse non note). Controlla le offerte qui sotto.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-
-            if let cheap = response.cheapestUnverified {
-                Section {
-                    OfferRow(offer: cheap)
-                } header: {
-                    Text("Più economica, da verificare")
-                } footer: {
-                    Text("Il prezzo dell'articolo è più basso del miglior totale verificato, ma spedizione o tasse non sono note: controlla sul sito del negozio.")
-                }
-            }
-
-            Section {
-                Toggle("Solo prezzi in CHF", isOn: $chfOnly)
-                ForEach(shownOffers) { OfferRow(offer: $0) }
-            } header: {
-                Text("Tutte le offerte (\(shownOffers.count)) – dalla più economica")
-            } footer: {
-                if let n = response.hiddenAccessories, n > 0 {
-                    Text("Nascosti \(n) risultati che sembrano accessori (custodie, cavi…).")
-                }
-            }
-
-            Section {
-                Button(watched ? "Aggiunto agli osservati" : "Osserva il prezzo", systemImage: "bell.badge") {
-                    context.insert(WatchItem(query: response.query,
-                                             lastBest: response.best?.landed.totalChf,
-                                             lastShop: response.best?.shop))
-                    watched = true
-                }
-                .disabled(watched)
-            } footer: {
-                Text("Prezzi letti il \(formatted(response.checkedAt)). Fonte: \(response.source). Le offerte estere sono stime: verifica al checkout se l'IVA svizzera è già inclusa.")
+                ContentUnavailableView("Nessun risultato", systemImage: "magnifyingglass",
+                    description: Text("Prova con il nome completo del modello o con il codice EAN."))
+                    .padding(.top, 60)
             }
         }
+        .safeAreaPadding(.bottom, 24)
+        .background(Color(.systemGroupedBackground))
+        .toolbar {
+            if response.best != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        context.insert(WatchItem(query: response.query,
+                                                 lastBest: response.best?.priceChf,
+                                                 lastShop: response.best?.shop))
+                        watched = true
+                    } label: {
+                        Image(systemName: watched ? "bell.fill" : "bell")
+                    }
+                    .disabled(watched)
+                    .accessibilityLabel(watched ? "Prezzo osservato" : "Osserva il prezzo")
+                }
+            }
+        }
+        .sheet(item: $detail) { OfferDetailSheet(offer: $0) }
+    }
+
+    private var shopList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(response.offers.count) negozi")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(response.offers.enumerated()), id: \.element.id) { i, offer in
+                    ShopRow(offer: offer, isBest: i == 0, onInfo: { detail = offer })
+                    if i < response.offers.count - 1 { Divider().padding(.leading, 16) }
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 4) {
+            if let n = response.hiddenAccessories, n > 0 {
+                Text("\(n) risultati non pertinenti nascosti (accessori, altri modelli)")
+            }
+            Text("Aggiornato \(formatted(response.checkedAt)) · Google Shopping")
+            if response.demo == true { Text("Dati di esempio").foregroundStyle(.orange) }
+        }
+        .font(.caption2).foregroundStyle(.tertiary).multilineTextAlignment(.center)
     }
 
     private func formatted(_ iso: String) -> String {
         guard let d = ISO8601DateFormatter().date(from: iso) else { return iso }
-        return d.formatted(date: .abbreviated, time: .shortened)
+        return d.formatted(date: .omitted, time: .shortened)
     }
 }
 
-struct VerdictView: View {
-    let deal: Deal
-    var color: Color {
-        switch deal.verdict {
-        case "genuine_low": return .green
-        case "good": return .teal
-        case "normal": return .orange
-        default: return .secondary
-        }
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(deal.label, systemImage: "chart.line.downtrend.xyaxis").foregroundStyle(color)
-            if deal.low90 != nil {
-                Text("Minimo 30 gg \(Fmt.chf(deal.low30)) · minimo 90 gg \(Fmt.chf(deal.low90)) · tipico \(Fmt.chf(deal.typical90))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Text("Storico costruito dalle ricerche dell'app, non dal negozio.")
-                .font(.caption2).foregroundStyle(.tertiary)
-        }
-    }
-}
-
-struct OfferRow: View {
+struct BestPriceCard: View {
+    let product: ProductInfo?
     let offer: Offer
-    var highlight = false
+    let deal: Deal?
+    let onInfo: () -> Void
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let content = HStack(alignment: .top, spacing: 12) {
-            AsyncImage(url: URL(string: offer.thumbnail ?? "")) { img in
-                img.resizable().scaledToFit()
-            } placeholder: { Color.gray.opacity(0.1) }
-            .frame(width: 56, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(offer.shop ?? "Negozio sconosciuto").font(.headline)
-                Text(offer.title ?? "").font(.caption).lineLimit(2).foregroundStyle(.secondary)
-                HStack(spacing: 6) {
-                    Text(offer.landed.totalChf == nil ? "Totale n/d" : Fmt.chf(offer.landed.totalChf))
-                        .font(highlight ? .title3.bold() : .body.bold())
-                    if offer.landed.isEstimate { Tag("stima", .orange) }
-                    if offer.claimedDiscount { Tag("sconto dichiarato", .purple) }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                Thumb(url: offer.thumbnail ?? product?.thumbnail, size: 84)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(product?.title ?? offer.title ?? "")
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(Fmt.chf(offer.priceChf)).font(.system(size: 34, weight: .bold, design: .rounded))
+                        if offer.plusShipping {
+                            Text("+ spedizione").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Text("da \(offer.shop ?? "negozio")").font(.subheadline.weight(.medium))
                 }
-                Text(breakdown).font(.caption2).foregroundStyle(.secondary)
-                ForEach(offer.landed.notes, id: \.self) {
-                    Text("• \($0)").font(.caption2).foregroundStyle(.orange)
+                Spacer(minLength: 0)
+            }
+            if let badge = deal?.badge {
+                Label(badge, systemImage: "arrow.down.right.circle.fill")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.green)
+            }
+            HStack(spacing: 10) {
+                Button {
+                    if let s = offer.url, let u = URL(string: s) { openURL(u) }
+                } label: {
+                    Text("Vai al negozio").font(.headline).frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(offer.url == nil)
+                Button(action: onInfo) { Image(systemName: "info.circle").font(.title3) }
+                    .buttonStyle(.bordered).controlSize(.large)
+                    .accessibilityLabel("Dettaglio del prezzo")
             }
         }
-        if let s = offer.url, let u = URL(string: s) {
-            Link(destination: u) { content }.buttonStyle(.plain)
-        } else {
-            content
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+struct ShopRow: View {
+    let offer: Offer
+    let isBest: Bool
+    let onInfo: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                if let s = offer.url, let u = URL(string: s) { openURL(u) }
+            } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(offer.shop ?? "Negozio").font(.body.weight(.medium)).lineLimit(1)
+                        if let sub = subtitle {
+                            Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(Fmt.chf(offer.priceChf))
+                            .font(.body.weight(.semibold)).foregroundStyle(isBest ? .green : .primary)
+                        if offer.plusShipping {
+                            Text("+ spedizione").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: onInfo) {
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dettaglio del prezzo")
         }
+        .padding(.horizontal, 16).padding(.vertical, 12)
     }
 
-    private var breakdown: String {
-        var parts = ["Prezzo \(offer.currency) \(offer.price.formatted(.number.precision(.fractionLength(2))))"]
-        parts.append("spedizione " + (offer.landed.shippingChf == nil ? "non verificata" : Fmt.chf(offer.landed.shippingChf)))
-        if offer.landed.importVatChf > 0 { parts.append("IVA import \(Fmt.chf(offer.landed.importVatChf))") }
-        if offer.landed.clearanceFeeChf > 0 { parts.append("sdoganamento \(Fmt.chf(offer.landed.clearanceFeeChf))") }
-        return parts.joined(separator: " · ")
+    /// Delivery text only when the listing states it; no warnings.
+    private var subtitle: String? {
+        var parts: [String] = []
+        if offer.foreign { parts.append("Estero") }
+        if let s = offer.landed.shippingChf {
+            parts.append(s == 0 ? "Spedizione gratuita" : "Spedizione \(Fmt.chf(s))")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+struct OfferDetailSheet: View {
+    let offer: Offer
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(offer.title ?? "").font(.subheadline)
+                    line("Prezzo del negozio", "\(offer.currency) \(offer.price.formatted(.number.precision(.fractionLength(2))))")
+                    if offer.currency != "CHF" { line("In franchi", Fmt.chf(offer.landed.itemChf)) }
+                    line("Spedizione", offer.landed.shippingChf.map { $0 == 0 ? "gratuita" : Fmt.chf($0) } ?? "non indicata")
+                    if offer.landed.importVatChf > 0 { line("IVA all'importazione (stima)", Fmt.chf(offer.landed.importVatChf)) }
+                    if offer.landed.clearanceFeeChf > 0 { line("Sdoganamento (stima)", Fmt.chf(offer.landed.clearanceFeeChf)) }
+                    HStack {
+                        Text("Totale").bold(); Spacer()
+                        Text(offer.landed.totalChf == nil ? "\(Fmt.chf(offer.priceChf)) + spedizione" : Fmt.chf(offer.landed.totalChf)).bold()
+                    }
+                }
+                if !offer.landed.notes.isEmpty {
+                    Section("Note") {
+                        ForEach(offer.landed.notes, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+                if offer.claimedDiscount, let old = offer.oldPrice {
+                    Section { line("Prezzo barrato dal negozio", "\(offer.currency) \(old.formatted(.number.precision(.fractionLength(2))))") }
+                }
+                if let s = offer.url, let u = URL(string: s) {
+                    Section { Button("Vai al negozio") { openURL(u) } }
+                }
+            }
+            .navigationTitle(offer.shop ?? "Dettaglio")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fine") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func line(_ a: String, _ b: String) -> some View {
+        HStack { Text(a); Spacer(); Text(b).foregroundStyle(.secondary) }
+    }
+}
+
+struct Thumb: View {
+    let url: String?
+    var size: CGFloat = 56
+    var body: some View {
+        AsyncImage(url: URL(string: url ?? "")) { img in
+            img.resizable().scaledToFit().padding(4)
+        } placeholder: { Image(systemName: "photo").foregroundStyle(.tertiary) }
+        .frame(width: size, height: size)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

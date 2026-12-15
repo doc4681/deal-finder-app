@@ -33,7 +33,7 @@ struct PhotoSearchView: View {
                         .buttonStyle(.bordered)
                     }
                     if working { ProgressView("Riconosco il prodotto…") }
-                    if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+                    if let error { Text(error).foregroundStyle(.secondary).font(.footnote) }
                     if let lens { lensSection(lens) }
                 }
                 .padding()
@@ -58,7 +58,7 @@ struct PhotoSearchView: View {
     @ViewBuilder
     private func lensSection(_ lens: LensResponse) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Prodotto riconosciuto (puoi correggerlo)").font(.headline)
+            Text("Prodotto riconosciuto").font(.headline)
             TextField("Nome prodotto", text: $query).textFieldStyle(.roundedBorder)
                 .submitLabel(.search)
                 .onSubmit { if !query.trimmingCharacters(in: .whitespaces).isEmpty { path.append(query) } }
@@ -74,7 +74,7 @@ struct PhotoSearchView: View {
             Button("Trova il miglior prezzo") { path.append(query) }
                 .buttonStyle(.borderedProminent)
                 .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
-            Text("Risultati simili").font(.subheadline.bold()).padding(.top, 8)
+            DisclosureGroup("Risultati simili (\(lens.matches.count))") {
             ForEach(lens.matches) { m in
                 Button { query = m.title ?? query } label: {
                     HStack {
@@ -93,8 +93,8 @@ struct PhotoSearchView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Text("Fonte: \(lens.source). Tocca un risultato per usarne il nome.")
-                .font(.caption2).foregroundStyle(.secondary)
+            }
+            .font(.subheadline).padding(.top, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -111,7 +111,7 @@ struct PhotoSearchView: View {
             let r = try await APIClient().lens(img)
             lens = r
             query = r.suggestedQuery ?? ""
-            if r.matches.isEmpty { error = "Nessun prodotto riconosciuto. Prova una foto più vicina o scrivi il nome." }
+            if r.matches.isEmpty { error = "Prodotto non riconosciuto. Prova una foto più vicina." }
         } catch { self.error = error.localizedDescription }
     }
 }

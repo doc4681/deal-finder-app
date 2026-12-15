@@ -75,16 +75,66 @@ FAKE_SHOP = {"shopping_results": [
 
 
 def test_search_endpoint():
+    main._search_cache.clear()
     main.app.state.serp = lambda p: FAKE_SHOP
     main.app.state.fx = lambda c: {"rate": 0.94, "date": "2026-12-12", "source": "test"}
     r = TestClient(main.app).get("/search", params={"q": "X"}).json()
-    assert r["best"]["shop"] == "Digitec"          # verified, not an estimate
-    shops = [o["shop"] for o in r["offers"]]
-    assert shops[0] == "DE shop" or shops[0] == "Brack"   # unknown totals ranked by item price
-    assert r["cheapest_unverified"]["shop"] == "Brack"    # 739 < verified best 749
-    de = r["offers"][0] if r["offers"][0]["shop"] == "DE shop" else r["offers"][1]
-    assert de["landed"]["is_estimate"] and de["landed"]["import_vat_chf"] > 0
+    # one price per offer, sorted ascending; unknown shipping -> shelf price + marker
+    prices = [o["price_chf"] for o in r["offers"]]
+    assert prices == sorted(prices)
+    assert r["best"]["shop"] == "Brack" and r["best"]["plus_shipping"] is True
+    de = next(o for o in r["offers"] if o["shop"] == "DE shop")
+    assert de["foreign"] and de["landed"]["is_estimate"] and de["landed"]["import_vat_chf"] > 0
     assert r["deal"]["verdict"] == "no_history"
+
+
+AIRPODS = {"shopping_results": [
+    {"title": "Apple AirPods Pro 3", "source": "Digitec", "price": "CHF 249.00", "extracted_price": 249,
+     "delivery": "Kostenloser Versand", "product_link": "https://e/1"},
+    {"title": "Apple AirPods Pro (3. Generation) mit MagSafe Case", "source": "Brack", "price": "CHF 239.00",
+     "extracted_price": 239, "product_link": "https://e/2"},
+    {"title": "Apple AirPods Pro 3", "source": "Brack", "price": "CHF 255.00", "extracted_price": 255,
+     "product_link": "https://e/2b"},
+    {"title": "Apple AirPods Pro 3 Interdiscount", "source": "Interdiscount", "price": "CHF 259.00",
+     "extracted_price": 259, "delivery": "Gratis Lieferung", "product_link": "https://e/3"},
+    {"title": "Hülle für AirPods Pro 3 Silikon", "source": "Case Shop", "price": "CHF 15.34",
+     "extracted_price": 15.34, "product_link": "https://e/4"},
+    {"title": "AirPods Pro 3 Schutzcase", "source": "Case Shop 2", "price": "CHF 12.00",
+     "extracted_price": 12, "product_link": "https://e/5"},
+    {"title": "Apple AirPods Pro 2 USB-C", "source": "Galaxus", "price": "CHF 199.00", "extracted_price": 199,
+     "delivery": "Kostenloser Versand", "product_link": "https://e/6"},
+    {"title": "Apple AirPods Pro 3 + Hülle Bundle", "source": "Bundle Shop", "price": "CHF 279.00",
+     "extracted_price": 279, "product_link": "https://e/7"},
+    {"title": "AirPods Pro 3 Ersatz Ohrpolster 4 Paar", "source": "Parts", "price": "CHF 9.90",
+     "extracted_price": 9.9, "product_link": "https://e/8"},
+    {"title": "Apple AirPods Pro 3 Ladecase", "source": "Ad", "price": "CHF 5.00", "extracted_price": 5,
+     "product_link": "https://e/9"},
+]}
+
+
+def test_airpods_pro_3_only_the_product():
+    main._search_cache.clear()
+    main.app.state.serp = lambda p: AIRPODS
+    r = TestClient(main.app).get("/search", params={"q": "Airpods pro 3"}).json()
+    shops = [o["shop"] for o in r["offers"]]
+    assert shops == ["Brack", "Digitec", "Interdiscount"]     # no cases, no Pro 2, one row per shop
+    assert r["best"]["shop"] == "Brack" and r["best"]["price_chf"] == 239.0
+    assert r["product"]["title"].startswith("Apple AirPods Pro")
+    assert r["hidden_accessories"] == 6
+
+
+def test_title_matching_generations_and_variants():
+    from app.relevance import title_matches
+    assert title_matches("Apple AirPods Pro 3", "airpods pro 3")
+    assert not title_matches("Apple AirPods Pro 2", "airpods pro 3")
+    assert not title_matches("Apple iPhone 16e 128GB", "iPhone 16 128GB")
+    assert title_matches("Apple iPhone 16 128 GB Schwarz", "iPhone 16 128GB nero")
+    assert title_matches("Sony WH-1000XM5", "sony wh 1000xm5")
+
+
+def test_notes_are_italian():
+    l = landed_price_ch(100, "EUR", None, 0.94, origin_country="DE")
+    assert all("not " not in n.lower() for n in l.notes)
 
 
 def test_lens_endpoint(monkeypatch):

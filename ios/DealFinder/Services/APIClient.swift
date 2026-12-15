@@ -6,7 +6,7 @@ enum APIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notConfigured: return "Imposta l'indirizzo del server in Impostazioni."
-        case .http(let c, let m): return "Errore server \(c): \(m)"
+        case .http(let c, _): return c == 429 ? "Limite di ricerche giornaliere raggiunto. Riprova domani." : "Il server non risponde (errore \(c)). Riprova tra poco."
         }
     }
 }
