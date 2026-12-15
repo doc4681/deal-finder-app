@@ -12,7 +12,6 @@ struct PhotoSearchView: View {
     @State private var lens: LensResponse?
     @State private var query = ""
     @State private var path: [String] = []
-    @FocusState private var nameFocused: Bool
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -77,7 +76,7 @@ struct PhotoSearchView: View {
                 .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
             Text("Risultati simili").font(.subheadline.bold()).padding(.top, 8)
             ForEach(lens.matches) { m in
-                Button { query = m.title ?? query; nameFocused = false } label: {
+                Button { query = m.title ?? query } label: {
                     HStack {
                         AsyncImage(url: URL(string: m.thumbnail ?? "")) { $0.resizable().scaledToFit() }
                             placeholder: { Color.gray.opacity(0.1) }
