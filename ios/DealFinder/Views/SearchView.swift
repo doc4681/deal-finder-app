@@ -23,6 +23,7 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Deal Finder")
+            .keyboardDismissable()
             .searchable(text: $query, prompt: "es. iPhone 16 128GB nero")
             .onSubmit(of: .search) { Task { await run(query) } }
             .toolbar {

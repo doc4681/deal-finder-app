@@ -100,3 +100,13 @@ def test_lens_endpoint(monkeypatch):
     assert seen["engine"] == "google_lens" and seen["url"].startswith("https://api.example/img/")
     assert r["suggested_query"] == "Sony WH-1000XM5"
     assert main._images == {}
+
+
+def test_suggest_queries_ignores_shops_and_listicles():
+    from app.normalize import suggest_queries
+    ms = [{"title": "Best Headphones 2026: Top 10 tested", "source": ""},
+          {"title": "Sony WH-1000XM5 Black - Galaxus", "source": "Galaxus"},
+          {"title": "Sony WH-1000XM4 Silver", "source": ""},
+          {"title": "Sony WH-1000XM5 bei Amazon.de", "source": "Amazon.de"}]
+    s = suggest_queries(ms)
+    assert s[0] == "Sony WH-1000XM5" and "Galaxus" not in " ".join(s)
