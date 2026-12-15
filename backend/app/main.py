@@ -22,17 +22,22 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Resp
 from .demo import demo_lens, demo_shopping
 from .history import PriceHistory
 from .landed import landed_price_ch
-from .normalize import lens_matches, shopping_offers, suggest_queries, suggest_query
+from .normalize import lens_matches, looks_like_accessory, shopping_offers, suggest_queries, suggest_query
 
 SERPAPI_URL = "https://serpapi.com/search.json"
 FX_URL = os.getenv("FX_URL", "https://api.frankfurter.dev/v2/rate/{base}/CHF")  # ECB-based reference rates
 IMG_TTL_S = 600
+SEARCH_CACHE_TTL_S = 600
+# Protects the SerpApi quota (free plan: 250 searches/month) when the public URL leaks.
+SERP_DAILY_LIMIT = int(os.getenv("SERP_DAILY_LIMIT", "40"))
 MAX_IMG_BYTES = 8 * 1024 * 1024
 
 app = FastAPI(title="Deal Finder API", version="0.1.0")
 app.state.history = PriceHistory(os.getenv("HISTORY_DB", "price_history.sqlite3"))
 _images: dict[str, tuple[bytes, str, float]] = {}
 _fx_cache: dict[str, tuple[float, dict]] = {}
+_search_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+_serp_usage: dict[str, int] = {}   # ISO day -> SerpApi calls made (in memory)
 
 
 def check_token(x_app_token: str | None = Header(default=None)) -> None:
@@ -45,6 +50,11 @@ def serp_call(params: dict) -> dict:
     key = os.getenv("SERPAPI_KEY")
     if not key:  # demo mode: fictional sample data, flagged in the response
         return demo_lens() if params.get("engine") == "google_lens" else demo_shopping(params.get("q", ""))
+    day = datetime.now(timezone.utc).date().isoformat()
+    if _serp_usage.get(day, 0) >= SERP_DAILY_LIMIT:
+        raise HTTPException(429, f"Limite giornaliero di {SERP_DAILY_LIMIT} ricerche raggiunto. Riprova domani.")
+    _serp_usage.clear() if day not in _serp_usage else None
+    _serp_usage[day] = _serp_usage.get(day, 0) + 1
     r = httpx.get(SERPAPI_URL, params={**params, "api_key": key}, timeout=60)
     r.raise_for_status()
     return r.json()
@@ -88,11 +98,20 @@ def health():
 
 
 @app.get("/search", dependencies=[Depends(check_token)])
-def search(q: str, hl: str = "de"):
+def search(q: str, hl: str = "de", accessories: bool = False):
     if not q.strip():
         raise HTTPException(400, "empty query")
+    ck = (q.strip().lower() + ("|acc" if accessories else ""), hl)
+    hit = _search_cache.get(ck)
+    if hit and time.time() - hit[0] < SEARCH_CACHE_TTL_S:
+        return hit[1]
     raw = app.state.serp({"engine": "google_shopping", "q": q, "gl": "ch", "hl": hl})
     offers = shopping_offers(raw)
+    hidden = 0
+    if not accessories:
+        kept = [o for o in offers if not looks_like_accessory(o["title"], q)]
+        hidden = len(offers) - len(kept)
+        offers = kept
     fx_used: dict[str, dict] = {}
     for o in offers:
         cur = o["currency"]
@@ -110,29 +129,45 @@ def search(q: str, hl: str = "de"):
         o["claimed_discount"] = bool(o["old_price"] and o["old_price"] > o["price"])
 
     def sort_key(o):
+        # Offers whose total is unknown are ranked by item price (lower bound of
+        # the real total) instead of being pushed to the bottom.
         t = o["landed"]["total_chf"]
         i = o["landed"]["item_chf"]
-        return (t is None, t if t is not None else (i if i is not None else 1e12))
+        return t if t is not None else (i if i is not None else 1e12)
 
     offers.sort(key=sort_key)
     verified = [o for o in offers if o["landed"]["total_chf"] is not None
                 and not o["landed"]["is_estimate"]]
     best = verified[0] if verified else None
+    # Cheapest offer that could not be fully verified but whose item price alone
+    # is already below the best verified total: shown with a "verify" label.
+    cheapest_unverified = None
+    for o in offers:
+        if o["landed"]["total_chf"] is None and o["landed"]["item_chf"] is not None:
+            if best is None or o["landed"]["item_chf"] < best["landed"]["total_chf"]:
+                cheapest_unverified = o
+            break
     deal = None
     key = product_key(q)
     if best:
         deal = app.state.history.verdict(key, best["landed"]["total_chf"])
         app.state.history.record(key, best["landed"]["total_chf"])
-    return {
+    result = {
         "demo": is_demo(),
         "query": q,
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": "Google Shopping via SerpApi (gl=ch)",
         "fx": fx_used,
         "best": best,
+        "cheapest_unverified": cheapest_unverified,
         "deal": deal,
+        "hidden_accessories": hidden,
         "offers": offers,
     }
+    _search_cache[ck] = (time.time(), result)
+    if len(_search_cache) > 200:
+        _search_cache.pop(next(iter(_search_cache)))
+    return result
 
 
 @app.post("/lens", dependencies=[Depends(check_token)])

@@ -5,6 +5,11 @@ struct ResultsView: View {
     let response: SearchResponse
     @Environment(\.modelContext) private var context
     @State private var watched = false
+    @State private var chfOnly = false
+
+    private var shownOffers: [Offer] {
+        chfOnly ? response.offers.filter { $0.currency == "CHF" } : response.offers
+    }
 
     var body: some View {
         List {
@@ -22,8 +27,25 @@ struct ResultsView: View {
                 }
             }
 
-            Section("Tutte le offerte (\(response.offers.count)) – ordinate per prezzo finale") {
-                ForEach(response.offers) { OfferRow(offer: $0) }
+            if let cheap = response.cheapestUnverified {
+                Section {
+                    OfferRow(offer: cheap)
+                } header: {
+                    Text("Più economica, da verificare")
+                } footer: {
+                    Text("Il prezzo dell'articolo è più basso del miglior totale verificato, ma spedizione o tasse non sono note: controlla sul sito del negozio.")
+                }
+            }
+
+            Section {
+                Toggle("Solo prezzi in CHF", isOn: $chfOnly)
+                ForEach(shownOffers) { OfferRow(offer: $0) }
+            } header: {
+                Text("Tutte le offerte (\(shownOffers.count)) – dalla più economica")
+            } footer: {
+                if let n = response.hiddenAccessories, n > 0 {
+                    Text("Nascosti \(n) risultati che sembrano accessori (custodie, cavi…).")
+                }
             }
 
             Section {

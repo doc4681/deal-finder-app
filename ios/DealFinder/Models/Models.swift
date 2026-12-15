@@ -58,7 +58,9 @@ struct SearchResponse: Codable {
     let checkedAt: String
     let source: String
     let best: Offer?
+    let cheapestUnverified: Offer?
     let deal: Deal?
+    let hiddenAccessories: Int?
     let offers: [Offer]
 }
 
